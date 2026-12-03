@@ -24,7 +24,8 @@ SCOPES = (
     "playlist-modify-private playlist-modify-public "
     "user-library-read user-library-modify "
     "user-follow-read user-follow-modify "
-    "user-top-read user-read-recently-played"
+    "user-top-read user-read-recently-played "
+    "ugc-image-upload"
 )
 AUTH_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"

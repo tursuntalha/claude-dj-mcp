@@ -1,8 +1,12 @@
 """Offline checks with fake responses, no Spotify account needed.  python test_server.py"""
 
 import asyncio
+import base64
+import tempfile
+from pathlib import Path
 
 import httpx
+from PIL import Image
 
 import server
 
@@ -43,7 +47,17 @@ except RuntimeError as e:
     assert "403" in str(e)
 
 tools = asyncio.run(server.mcp.list_tools())
-assert len(tools) == 35, len(tools)
+assert len(tools) == 36, len(tools)
+
+# A large PNG becomes a JPEG under Spotify's limit
+with tempfile.TemporaryDirectory() as folder:
+    png = Path(folder) / "big.png"
+    Image.effect_noise((2000, 2000), 100).save(png)
+    calls = fake(httpx.Response(202))
+    server.set_playlist_cover("p", str(png))
+    sent = calls[0][2]["content"]
+    assert len(sent) <= server.COVER_LIMIT
+    assert base64.b64decode(sent).startswith(bytes([0xFF, 0xD8]))
 
 # Tracks play via "uris", albums and playlists via "context_uri"
 calls = fake(httpx.Response(204))

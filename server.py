@@ -1,9 +1,13 @@
 """Spotify MCP server for Claude (stdio)."""
 
+import base64
+import io
+from pathlib import Path
 from typing import Literal
 
 import httpx
 from mcp.server.mcpserver import MCPServer
+from PIL import Image, ImageOps
 
 from auth import access_token
 
@@ -13,7 +17,7 @@ mcp = MCPServer("spotify")
 
 
 def _request(method: str, path: str, **kwargs) -> httpx.Response:
-    headers = {"Authorization": f"Bearer {access_token()}"}
+    headers = {"Authorization": f"Bearer {access_token()}", **kwargs.pop("headers", {})}
     return httpx.request(method, API + path, headers=headers, **kwargs)
 
 
@@ -299,6 +303,34 @@ def update_playlist(playlist_id: str, name: str | None = None,
         return "Nothing to change was given."
     _call("PUT", f"/playlists/{playlist_id}", json=body)
     return "Playlist updated."
+
+
+# Spotify's limit for the base64-encoded cover
+COVER_LIMIT = 256 * 1024
+
+
+def _cover_data(image_path: str) -> bytes:
+    """Returns the image as base64 JPEG that fits Spotify's limit."""
+    with Image.open(Path(image_path).expanduser()) as original:
+        # Phone photos store rotation in metadata
+        image = ImageOps.exif_transpose(original).convert("RGB")
+    image.thumbnail((640, 640))
+    for quality in range(90, 0, -10):
+        buffer = io.BytesIO()
+        image.save(buffer, "JPEG", quality=quality)
+        data = base64.b64encode(buffer.getvalue())
+        if len(data) <= COVER_LIMIT:
+            return data
+    raise RuntimeError("The image could not be made small enough for Spotify.")
+
+
+@mcp.tool()
+def set_playlist_cover(playlist_id: str, image_path: str) -> str:
+    """Set a playlist's cover from a local image file (JPEG, PNG, ...). Square images look best.
+    The old cover cannot be restored, so confirm with the user before calling."""
+    _call("PUT", f"/playlists/{playlist_id}/images", content=_cover_data(image_path),
+          headers={"Content-Type": "image/jpeg"})
+    return "Cover updated."
 
 
 @mcp.tool()
