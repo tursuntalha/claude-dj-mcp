@@ -1,6 +1,6 @@
-"""Spotify girişi (Authorization Code + PKCE). Client Secret kullanılmaz.
+"""Spotify login (Authorization Code + PKCE). No Client Secret is used.
 
-İlk giriş:  python auth.py <CLIENT_ID>
+First login:  python auth.py <CLIENT_ID>
 """
 
 import base64
@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 
-# Spotify panelindeki Redirect URI ile birebir aynı olmalı
+# Must match the Redirect URI in the Spotify dashboard exactly
 REDIRECT_URI = "http://127.0.0.1:8888/callback"
 SCOPES = (
     "user-read-playback-state user-modify-playback-state "
@@ -29,7 +29,7 @@ SCOPES = (
 AUTH_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
 
-# Token repo dışında, kullanıcının ev klasöründe tutulur
+# The token lives outside the repo, in the user's home folder
 TOKEN_FILE = Path.home() / ".claude-spotify-mcp" / "token.json"
 
 
@@ -37,7 +37,7 @@ def _save(client_id: str, data: dict, old_refresh: str | None = None) -> dict:
     token = {
         "client_id": client_id,
         "access_token": data["access_token"],
-        # Spotify yenilemede her zaman yeni refresh_token döndürmez
+        # Spotify does not always return a new refresh_token on refresh
         "refresh_token": data.get("refresh_token", old_refresh),
         "expires_at": time.time() + data["expires_in"],
     }
@@ -49,16 +49,16 @@ def _save(client_id: str, data: dict, old_refresh: str | None = None) -> dict:
 def _token_request(form: dict) -> dict:
     response = httpx.post(TOKEN_URL, data=form)
     if response.status_code != 200:
-        raise RuntimeError(f"Spotify token hatası {response.status_code}: {response.text}")
+        raise RuntimeError(f"Spotify token error {response.status_code}: {response.text}")
     return response.json()
 
 
 def access_token() -> str:
-    """Geçerli bir access token döndürür, süresi dolmuşsa yeniler."""
+    """Returns a valid access token, refreshing it if it has expired."""
     if not TOKEN_FILE.exists():
-        raise RuntimeError("Giriş yapılmamış. Önce: python auth.py <CLIENT_ID>")
+        raise RuntimeError("Not logged in. Run first: python auth.py <CLIENT_ID>")
     token = json.loads(TOKEN_FILE.read_text(encoding="utf-8"))
-    # 60 sn pay: istek yoldayken token ölmesin
+    # 60 s margin so the token does not expire while a request is in flight
     if time.time() > token["expires_at"] - 60:
         data = _token_request({
             "grant_type": "refresh_token",
@@ -84,7 +84,7 @@ def login(client_id: str) -> None:
                 self.send_error(404)
                 return
             result.update(query)
-            message = "Giriş tamam, bu sekmeyi kapatabilirsin." if "code" in query else "Giriş başarısız."
+            message = "Login complete, you can close this tab." if "code" in query else "Login failed."
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
@@ -105,13 +105,13 @@ def login(client_id: str) -> None:
 
     port = urlparse(REDIRECT_URI).port
     with HTTPServer(("127.0.0.1", port), Callback) as server:
-        print("Tarayıcıda açılmazsa bu adrese git:\n" + url, flush=True)
+        print("If the browser does not open, go to:\n" + url, flush=True)
         webbrowser.open(url)
         while not result:
             server.handle_request()
 
     if "code" not in result:
-        raise RuntimeError(f"Giriş reddedildi: {result.get('error')}")
+        raise RuntimeError(f"Login was rejected: {result.get('error')}")
 
     data = _token_request({
         "grant_type": "authorization_code",
@@ -121,10 +121,10 @@ def login(client_id: str) -> None:
         "code_verifier": verifier,
     })
     _save(client_id, data)
-    print(f"Giriş başarılı. Token: {TOKEN_FILE}")
+    print(f"Login successful. Token: {TOKEN_FILE}")
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        sys.exit("Kullanım: python auth.py <CLIENT_ID>")
+        sys.exit("Usage: python auth.py <CLIENT_ID>")
     login(sys.argv[1])

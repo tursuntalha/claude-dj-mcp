@@ -1,4 +1,4 @@
-"""Claude için Spotify MCP sunucusu (stdio)."""
+"""Spotify MCP server for Claude (stdio)."""
 
 from typing import Literal
 
@@ -18,7 +18,7 @@ def _request(method: str, path: str, **kwargs) -> httpx.Response:
 
 
 def _error(response: httpx.Response) -> RuntimeError:
-    return RuntimeError(f"Spotify hatası {response.status_code}: {response.text}")
+    return RuntimeError(f"Spotify error {response.status_code}: {response.text}")
 
 
 def _call(method: str, path: str, **kwargs) -> httpx.Response:
@@ -33,7 +33,7 @@ def _get(path: str, **params) -> dict:
 
 
 def _pages(path: str) -> list:
-    """Sayfalı bir listenin tamamını okur."""
+    """Reads every page of a paginated list."""
     items = []
     while True:
         page = _get(path, offset=len(items))
@@ -57,88 +57,88 @@ def _search(query: str, kind: str, **params) -> list:
 
 
 def _play(body: dict) -> str | None:
-    """Çalmayı başlatır. Başlatamazsa kullanıcıya gösterilecek mesajı döndürür."""
+    """Starts playback. If it cannot, returns a message for the user."""
     response = _request("PUT", "/me/player/play", json=body)
     if response.status_code == 404:
-        # Aktif cihaz yok: tek cihaz açıksa onu kullan, yoksa kullanıcıya bırak
+        # No active device: use the only open one, otherwise leave the choice to the user
         found = _get("/me/player/devices")["devices"]
         if not found:
-            return "Açık Spotify cihazı yok. Telefonda ya da bilgisayarda Spotify'ı aç."
+            return "No Spotify device is open. Open Spotify on your phone or computer."
         if len(found) > 1:
             names = ", ".join(d["name"] for d in found)
-            return f"Aktif cihaz yok. list_devices ve transfer_playback ile birini seç: {names}"
+            return f"No active device. Pick one with list_devices and transfer_playback: {names}"
         response = _request("PUT", "/me/player/play", params={"device_id": found[0]["id"]}, json=body)
     if not response.is_success:
         raise _error(response)
     return None
 
 
-# --- Arama ve katalog ---
+# --- Search and catalog ---
 
 @mcp.tool()
 def search(query: str, kind: Literal["track", "album", "artist", "playlist", "show", "episode"] = "track") -> list[dict]:
-    """Şarkı, albüm, sanatçı, çalma listesi, podcast (show) veya bölüm (episode) arar."""
+    """Search for a track, album, artist, playlist, podcast (show) or episode."""
     return [_brief(item) for item in _search(query, kind)]
 
 
 @mcp.tool()
 def get_album_tracks(album_id: str) -> list[dict]:
-    """Albümdeki şarkıları döndürür."""
+    """List the tracks of an album."""
     return [_brief(t) for t in _pages(f"/albums/{album_id}/tracks")]
 
 
 @mcp.tool()
 def get_artist_albums(artist_id: str) -> list[dict]:
-    """Sanatçının albümlerini döndürür."""
+    """List an artist's albums."""
     return [_brief(a) for a in _pages(f"/artists/{artist_id}/albums")]
 
 
 @mcp.tool()
 def get_show_episodes(show_id: str, offset: int = 0) -> list[dict]:
-    """Podcast'in bölümlerini yeniden eskiye döndürür. Daha eskiler için offset ver."""
+    """List a podcast's episodes, newest first. Pass offset for older ones."""
     return [_brief(e) for e in _get(f"/shows/{show_id}/episodes", offset=offset)["items"] if e]
 
 
-# --- Çalma ---
+# --- Playback ---
 
 @mcp.tool()
 def play_song(query: str) -> str:
-    """Şarkı arar ve ilk sonucu çalar. query: şarkı adı, istenirse sanatçıyla birlikte."""
+    """Search for a song and play the first result. query: song title, optionally with the artist."""
     items = _search(query, "track", limit=1)
     if not items:
-        return f"'{query}' için şarkı bulunamadı."
-    return _play({"uris": [items[0]["uri"]]}) or f"Çalınıyor: {_name(items[0])}"
+        return f"No song found for '{query}'."
+    return _play({"uris": [items[0]["uri"]]}) or f"Playing: {_name(items[0])}"
 
 
 @mcp.tool()
 def play_uri(uri: str, position: int | None = None) -> str:
-    """Verilen uri'yi çalar: şarkı, bölüm, albüm, çalma listesi veya sanatçı.
-    position: albüm ya da listede kaçıncı şarkıdan başlanacağı (1'den başlar)."""
+    """Play a uri: track, episode, album, playlist or artist.
+    position: which track of the album or playlist to start from (1-based)."""
     if uri.split(":")[1] in ("track", "episode"):
         body = {"uris": [uri]}
     else:
         body = {"context_uri": uri}
         if position is not None:
             body["offset"] = {"position": position - 1}
-    return _play(body) or "Çalınıyor."
+    return _play(body) or "Playing."
 
 
 @mcp.tool()
 def play_liked_songs() -> str:
-    """Beğenilen şarkıların en son eklenen 50 tanesini çalar."""
-    # 50: Spotify'ın tek istekte verdiği en yüksek sayı
+    """Play the 50 most recently liked songs."""
+    # 50: the most Spotify returns in one request
     uris = [e["track"]["uri"] for e in _get("/me/tracks", limit=50)["items"]]
     if not uris:
-        return "Beğenilen şarkı yok."
-    return _play({"uris": uris}) or f"Beğenilenlerden {len(uris)} şarkı çalınıyor."
+        return "There are no liked songs."
+    return _play({"uris": uris}) or f"Playing {len(uris)} liked songs."
 
 
 @mcp.tool()
 def now_playing() -> dict | str:
-    """Şu an çalanı, cihazı, sesi, karışık ve tekrar durumunu döndürür."""
+    """Get the current song, device, volume, shuffle and repeat state."""
     response = _call("GET", "/me/player")
     if response.status_code == 204:
-        return "Aktif cihaz yok."
+        return "No active device."
     state = response.json()
     item = state.get("item")
     return {
@@ -155,99 +155,99 @@ def now_playing() -> dict | str:
 
 @mcp.tool()
 def pause() -> str:
-    """Çalmayı durdurur."""
+    """Pause playback."""
     _call("PUT", "/me/player/pause")
-    return "Durduruldu."
+    return "Paused."
 
 
 @mcp.tool()
 def resume() -> str:
-    """Kaldığı yerden devam ettirir."""
-    return _play({}) or "Devam ediyor."
+    """Resume playback."""
+    return _play({}) or "Resumed."
 
 
 @mcp.tool()
 def next_track() -> str:
-    """Sonraki şarkıya geçer."""
+    """Skip to the next track."""
     _call("POST", "/me/player/next")
-    return "Sonraki şarkıya geçildi."
+    return "Skipped to the next track."
 
 
 @mcp.tool()
 def previous_track() -> str:
-    """Önceki şarkıya döner."""
+    """Go back to the previous track."""
     _call("POST", "/me/player/previous")
-    return "Önceki şarkıya dönüldü."
+    return "Went back to the previous track."
 
 
 @mcp.tool()
 def seek(seconds: int) -> str:
-    """Şarkıda verilen saniyeye atlar."""
+    """Jump to a position in the current track, in seconds."""
     _call("PUT", "/me/player/seek", params={"position_ms": seconds * 1000})
-    return f"{seconds}. saniyeye atlandı."
+    return f"Jumped to second {seconds}."
 
 
 @mcp.tool()
 def set_volume(percent: int) -> str:
-    """Ses seviyesini ayarlar (0-100)."""
+    """Set the volume (0-100)."""
     _call("PUT", "/me/player/volume", params={"volume_percent": percent})
-    return f"Ses %{percent}."
+    return f"Volume set to {percent}%."
 
 
 @mcp.tool()
 def set_shuffle(on: bool) -> str:
-    """Karışık çalmayı açar veya kapatır."""
+    """Turn shuffle on or off."""
     _call("PUT", "/me/player/shuffle", params={"state": "true" if on else "false"})
-    return "Karışık çalma açık." if on else "Karışık çalma kapalı."
+    return "Shuffle on." if on else "Shuffle off."
 
 
 @mcp.tool()
 def set_repeat(mode: Literal["off", "track", "context"]) -> str:
-    """Tekrar modu: off (kapalı), track (şarkı), context (liste/albüm)."""
+    """Set the repeat mode: off, track, or context (playlist/album)."""
     _call("PUT", "/me/player/repeat", params={"state": mode})
-    return f"Tekrar modu: {mode}."
+    return f"Repeat mode: {mode}."
 
 
 @mcp.tool()
 def get_queue() -> list[str]:
-    """Sıradaki şarkıları döndürür."""
+    """List the songs in the queue."""
     return [_name(t) for t in _get("/me/player/queue")["queue"]]
 
 
 @mcp.tool()
 def add_to_queue(uri: str) -> str:
-    """Şarkıyı veya bölümü sıraya ekler."""
+    """Add a track or episode to the queue."""
     _call("POST", "/me/player/queue", params={"uri": uri})
-    return "Sıraya eklendi."
+    return "Added to the queue."
 
 
 @mcp.tool()
 def list_devices() -> list[dict]:
-    """Açık Spotify cihazlarını döndürür."""
+    """List open Spotify devices."""
     return [{"id": d["id"], "name": d["name"], "type": d["type"], "active": d["is_active"]}
             for d in _get("/me/player/devices")["devices"]]
 
 
 @mcp.tool()
 def transfer_playback(device_id: str, start_playing: bool = True) -> str:
-    """Çalmayı başka bir cihaza aktarır."""
+    """Move playback to another device."""
     _call("PUT", "/me/player", json={"device_ids": [device_id], "play": start_playing})
-    return "Cihaz değiştirildi."
+    return "Device switched."
 
 
-# --- Çalma listeleri ---
+# --- Playlists ---
 
 @mcp.tool()
 def list_playlists() -> list[dict]:
-    """Kullanıcının çalma listelerini döndürür."""
+    """List the user's playlists."""
     return [{**_brief(p), "owner": p["owner"].get("display_name")}
             for p in _pages("/me/playlists") if p]
 
 
 @mcp.tool()
 def get_playlist(playlist_id: str) -> list[dict]:
-    """Listedeki şarkıları sırasıyla döndürür (position 1'den başlar).
-    Yalnızca kullanıcının sahip veya ortak olduğu listelerde çalışır."""
+    """List a playlist's songs in order (position is 1-based).
+    Only works for playlists the user owns or collaborates on."""
     songs = []
     for position, entry in enumerate(_pages(f"/playlists/{playlist_id}/items"), start=1):
         item = entry.get("item") or entry.get("track")
@@ -258,90 +258,90 @@ def get_playlist(playlist_id: str) -> list[dict]:
 
 @mcp.tool()
 def create_playlist(name: str, description: str = "") -> dict:
-    """Yeni bir çalma listesi oluşturur."""
+    """Create a new playlist."""
     body = {"name": name, "description": description, "public": False}
     return _brief(_call("POST", "/me/playlists", json=body).json())
 
 
 @mcp.tool()
 def add_to_playlist(playlist_id: str, uris: list[str]) -> str:
-    """Şarkıları listenin sonuna ekler (tek seferde en fazla 100)."""
+    """Append songs to a playlist (up to 100 at a time)."""
     _call("POST", f"/playlists/{playlist_id}/items", json={"uris": uris})
-    return f"{len(uris)} şarkı eklendi."
+    return f"Added {len(uris)} song(s)."
 
 
 @mcp.tool()
 def remove_from_playlist(playlist_id: str, uris: list[str]) -> str:
-    """Şarkıları listeden çıkarır. Aynı şarkı listede birden çok kez varsa hepsi çıkar.
-    Çağırmadan önce kullanıcıya hangi şarkıların çıkacağını söyle."""
+    """Remove songs from a playlist. If a song appears more than once, every copy is removed.
+    Before calling, tell the user which songs will be removed."""
     _call("DELETE", f"/playlists/{playlist_id}/items", json={"items": [{"uri": u} for u in uris]})
-    return f"{len(uris)} şarkı listeden çıkarıldı."
+    return f"Removed {len(uris)} song(s) from the playlist."
 
 
 @mcp.tool()
 def move_in_playlist(playlist_id: str, from_position: int, to_position: int) -> str:
-    """Bir şarkıyı from_position'dan to_position'a taşır (1'den başlar)."""
+    """Move a song from from_position to to_position (1-based)."""
     start, target = from_position - 1, to_position - 1
-    # Spotify 'insert_before'u taşımadan önceki sıraya göre sayar
+    # Spotify counts insert_before against the order before the move
     insert_before = target + 1 if target > start else target
     _call("PUT", f"/playlists/{playlist_id}/items",
           json={"range_start": start, "insert_before": insert_before})
-    return f"{from_position}. sıradaki şarkı {to_position}. sıraya taşındı."
+    return f"Moved the song at position {from_position} to position {to_position}."
 
 
 @mcp.tool()
 def update_playlist(playlist_id: str, name: str | None = None,
                     description: str | None = None, public: bool | None = None) -> str:
-    """Listenin adını, açıklamasını veya herkese açıklığını değiştirir."""
+    """Change a playlist's name, description or public visibility."""
     changes = {"name": name, "description": description, "public": public}
     body = {key: value for key, value in changes.items() if value is not None}
     if not body:
-        return "Değiştirilecek bir şey verilmedi."
+        return "Nothing to change was given."
     _call("PUT", f"/playlists/{playlist_id}", json=body)
-    return "Liste güncellendi."
+    return "Playlist updated."
 
 
 @mcp.tool()
 def delete_playlist(playlist_id: str) -> str:
-    """Listeyi kullanıcının kitaplığından siler (takibi bırakır).
-    Çağırmadan önce kullanıcıdan liste adıyla açık onay al."""
+    """Delete a playlist from the user's library (unfollow it).
+    Before calling, get the user's explicit confirmation, naming the playlist."""
     _call("DELETE", "/me/library", params={"uris": f"spotify:playlist:{playlist_id}"})
-    return "Liste silindi."
+    return "Playlist deleted."
 
 
-# --- Kitaplık ve dinleme geçmişi ---
+# --- Library and listening history ---
 
 @mcp.tool()
 def get_library(kind: Literal["tracks", "albums", "shows", "episodes"] = "tracks", offset: int = 0) -> dict:
-    """Beğenilen şarkıları, kayıtlı albüm, podcast veya bölümleri döndürür.
-    total toplam sayıdır; devamı için offset ver."""
+    """List liked songs, or saved albums, podcasts or episodes.
+    total is the full count; pass offset to get more."""
     page = _get(f"/me/{kind}", offset=offset)
     return {"total": page["total"], "items": [_brief(e[kind[:-1]]) for e in page["items"]]}
 
 
 @mcp.tool()
 def save_to_library(uris: list[str]) -> str:
-    """Beğenir, kaydeder veya takip eder: şarkı, albüm, bölüm, podcast, sanatçı (en fazla 40)."""
+    """Like, save or follow tracks, albums, episodes, podcasts or artists (up to 40)."""
     _call("PUT", "/me/library", params={"uris": ",".join(uris)})
-    return f"{len(uris)} öğe kitaplığa eklendi."
+    return f"Added {len(uris)} item(s) to the library."
 
 
 @mcp.tool()
 def remove_from_library(uris: list[str]) -> str:
-    """Beğeniyi veya takibi kaldırır (en fazla 40). Çağırmadan önce kullanıcıya neyin kalkacağını söyle."""
+    """Unlike or unfollow (up to 40). Before calling, tell the user what will be removed."""
     _call("DELETE", "/me/library", params={"uris": ",".join(uris)})
-    return f"{len(uris)} öğe kitaplıktan çıkarıldı."
+    return f"Removed {len(uris)} item(s) from the library."
 
 
 @mcp.tool()
 def check_library(uris: list[str]) -> dict[str, bool]:
-    """Verilen uri'lerin kitaplıkta olup olmadığını döndürür."""
+    """Check whether uris are in the library."""
     return dict(zip(uris, _get("/me/library/contains", uris=",".join(uris))))
 
 
 @mcp.tool()
 def followed_artists() -> list[dict]:
-    """Takip edilen sanatçıları döndürür."""
+    """List followed artists."""
     artists, params = [], {"type": "artist"}
     while True:
         page = _get("/me/following", **params)["artists"]
@@ -355,14 +355,14 @@ def followed_artists() -> list[dict]:
 @mcp.tool()
 def top_items(kind: Literal["tracks", "artists"] = "tracks",
               time_range: Literal["short_term", "medium_term", "long_term"] = "medium_term") -> list[dict]:
-    """En çok dinlenen şarkı veya sanatçılar. short_term ~4 hafta, medium_term ~6 ay,
-    long_term ~1 yıl ve üzeri. Öneri yaparken bunu kullan, sonra search ile bul."""
+    """Most played tracks or artists. short_term ~4 weeks, medium_term ~6 months,
+    long_term ~1 year or more. Use this for recommendations, then find them with search."""
     return [_brief(i) for i in _get(f"/me/top/{kind}", time_range=time_range)["items"]]
 
 
 @mcp.tool()
 def recently_played() -> list[dict]:
-    """Son dinlenen şarkılar."""
+    """Recently played songs."""
     return [{**_brief(e["track"]), "played_at": e["played_at"]}
             for e in _get("/me/player/recently-played")["items"]]
 

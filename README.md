@@ -6,8 +6,6 @@ A local [MCP](https://modelcontextprotocol.io) server that lets Claude control y
 
 This is an unofficial project, not affiliated with or endorsed by Spotify.
 
-> Tool descriptions and result messages are currently in Turkish. Claude understands them and replies in your language.
-
 ## Tools (35)
 
 - **Search and catalog:** `search`, `get_album_tracks`, `get_artist_albums`, `get_show_episodes`
@@ -52,7 +50,7 @@ Everyone uses their own Spotify app and Client ID. No Client Secret is needed (P
 
 ## Status
 
-Search, catalog, library, history and playlist editing have been tried against a real account. Playing a single song works. The other playback controls (pause, skip, volume, shuffle, repeat, seek, queue, device transfer, playing albums or playlists) have not been verified on a real account yet.
+Search, catalog, library, history, playlist editing and playback controls have been tried against a real account. Device transfer was only tried with a single device. Volume changes can take a few seconds to show up in `now_playing`.
 
 ## Tests
 
@@ -61,3 +59,7 @@ Offline checks with fake responses, no Spotify account needed:
 ```
 .venv\Scripts\python test_server.py
 ```
+
+## License
+
+[MIT](LICENSE)

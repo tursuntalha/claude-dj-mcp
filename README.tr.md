@@ -39,3 +39,7 @@ Claude'dan Spotify'ı yönetmeni sağlayan yerel MCP sunucusu. Resmi bir Spotify
 macOS/Linux'ta `.venv\Scripts\python` yerine `.venv/bin/python` kullan.
 
 Token `~/.claude-spotify-mcp/token.json` içinde durur; bu dosyayı paylaşma. Client Secret gerekmez.
+
+## Lisans
+
+[MIT](LICENSE)
